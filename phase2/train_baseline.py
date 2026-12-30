@@ -74,7 +74,7 @@ def group_metrics(frame, y, p, train_questions, threshold):
     for count, name in names.items():
         mask = counts == count
         result[name] = {"questions_seen": count, **metrics(y[mask], p[mask], threshold)}
-    return result, counts
+    return result, a_seen, b_seen, counts
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
@@ -151,8 +151,10 @@ def main():
         model.train(); losses=[]; optimizer.zero_grad(set_to_none=True)
         for step,batch in enumerate(train_loader,start=1):
             batch={k:v.to(device,non_blocking=True) for k,v in batch.items()}
+            group_start=((step-1)//args.grad_accum)*args.grad_accum
+            group_size=min(args.grad_accum,len(train_loader)-group_start)
             with torch.autocast(device_type="cuda",dtype=torch.float16,enabled=amp):
-                loss=model(**batch).loss/args.grad_accum
+                loss=model(**batch).loss/group_size
             scaler.scale(loss).backward(); losses.append(float(loss.detach().cpu())*args.grad_accum)
             if step%args.grad_accum==0 or step==len(train_loader):
                 scaler.unscale_(optimizer); torch.nn.utils.clip_grad_norm_(model.parameters(),1.0)
@@ -166,13 +168,15 @@ def main():
         y,prob=predict(model,eval_loaders[name],device,amp)
         report["evaluations"][name]=metrics(y,prob,args.threshold)
         if name=="qqp_validation":
-            groups,group_ids=group_metrics(frame,y,prob,train_questions,args.threshold)
+            groups, seen_a, seen_b, group_ids=group_metrics(frame,y,prob,train_questions,args.threshold)
             report["evaluations"][name]["question_overlap_groups"]=groups
             frame_out=frame.copy()
-            frame_out["question1_seen_in_train"]=(group_ids>=1)
-            frame_out["question2_seen_in_train"]=(group_ids>=1) # replaced below with exact per-question flags
+            frame_out["question1_seen_in_train"]=seen_a
+            frame_out["question2_seen_in_train"]=seen_b
             frame_out["seen_question_count"]=group_ids
-            frame_out["overlap_group"]=["neither_seen","one_seen","both_seen"][i] for i in group_ids
+            frame_out["overlap_group"]=[{0:"neither_seen",1:"one_seen",2:"both_seen"}[int(i)] for i in group_ids]
+            frame_out["prob_paraphrase"]=prob
+            frame_out.to_csv(out/"predictions_qqp_validation.csv",index=False)
         pred_frame=frame.copy(); pred_frame["prob_paraphrase"]=prob
         pred_frame.to_csv(out/f"predictions_{name}.csv",index=False)
         print(name,report["evaluations"][name])
