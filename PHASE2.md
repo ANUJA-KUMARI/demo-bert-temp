@@ -24,7 +24,13 @@ python data/download.py
 python data/download.py --check
 ```
 
-The downloader verifies byte counts and SHA-256 digests against the committed manifest.
+The downloader verifies byte counts and SHA-256 digests against the committed manifest. Install the Phase 2-only dependencies after installing the CUDA-enabled PyTorch build for your machine:
+
+```bash
+python -m pip install -r requirements-phase2.txt
+```
+
+Do not install the general `requirements.txt` over a working CUDA PyTorch environment; its Torch pin is intended for the separate CPU pilot reproduction.
 
 ## 2.2 Deduplication, leakage, and split policy
 
