@@ -180,6 +180,33 @@ def main():
         mean=float(np.mean(losses)); history.append({"epoch":epoch+1,"mean_training_loss":mean})
         print(f"Epoch {epoch+1} mean loss: {mean:.6f}",flush=True)
 
+        # Persist a complete epoch checkpoint before starting evaluation.
+        checkpoint_dir = out / f"checkpoint-epoch-{epoch+1}"
+        checkpoint_dir.mkdir(parents=True, exist_ok=True)
+        model.save_pretrained(checkpoint_dir / "model", safe_serialization=True)
+        tokenizer.save_pretrained(checkpoint_dir / "model")
+        torch.save({
+            "epoch": epoch + 1,
+            "optimizer_state_dict": optimizer.state_dict(),
+            "scheduler_state_dict": scheduler.state_dict(),
+            "scaler_state_dict": scaler.state_dict(),
+            "training_history": history,
+            "seed": args.seed,
+        }, checkpoint_dir / "training_state.pt")
+        (checkpoint_dir / "checkpoint_info.json").write_text(
+            json.dumps({
+                "completed_epoch": epoch + 1,
+                "mean_training_loss": mean,
+                "checkpoint_contains": [
+                    "model weights and config", "tokenizer files",
+                    "optimizer state", "scheduler state", "AMP scaler state",
+                    "training history"
+                ]
+            }, indent=2),
+            encoding="utf-8"
+        )
+        print(f"Saved epoch checkpoint: {checkpoint_dir}", flush=True)
+
     report={"run_config":config,"training_history":history,"training_seconds":round(time.time()-start,2),"evaluations":{}}
     for name,frame in evaluations.items():
         y,prob=predict(model,eval_loaders[name],device,amp)
