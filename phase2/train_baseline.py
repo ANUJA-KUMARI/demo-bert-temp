@@ -25,6 +25,8 @@ def seed_all(seed):
     random.seed(seed); np.random.seed(seed); torch.manual_seed(seed)
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(seed)
+        torch.backends.cudnn.deterministic = True
+        torch.backends.cudnn.benchmark = False
 
 def load_pairs(path, a, b):
     if not path.is_file():
@@ -100,7 +102,8 @@ def main():
     out = ROOT/"runs"/args.run
     if out.exists(): p.error(f"{out} already exists; choose a new --run name.")
     if not 0 < args.threshold < 1: p.error("--threshold must be between 0 and 1.")
-    out.mkdir(parents=True)
+    if args.limit < 0 or args.batch_size < 1 or args.grad_accum < 1 or args.epochs < 1:
+        p.error("--limit must be >= 0; batch-size, grad-accum, and epochs must be positive.")
     seed_all(args.seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     amp = device.type == "cuda" and not args.no_amp
@@ -122,6 +125,7 @@ def main():
         "paws_wiki_dev": load_pairs(args.data_dir/"paws_validation.parquet","sentence1","sentence2"),
     }
 
+    out.mkdir(parents=True)
     tokenizer = BertTokenizerFast.from_pretrained(args.model_dir)
     model = BertForSequenceClassification.from_pretrained(args.model_dir, num_labels=2)
     model.gradient_checkpointing_enable(); model.config.use_cache=False; model.to(device)
@@ -137,7 +141,7 @@ def main():
     scaler = torch.amp.GradScaler("cuda",enabled=amp)
     config = {
         "model":"google-bert/bert-base-uncased","model_revision":"86b5e0934494bd15c9632b12f734a8a67f723594",
-        "seed":args.seed,"epochs":args.epochs,"learning_rate":args.learning_rate,
+        "seed":args.seed,"deterministic_cudnn":True,"epochs":args.epochs,"learning_rate":args.learning_rate,
         "batch_size":args.batch_size,"gradient_accumulation":args.grad_accum,
         "effective_batch_size":args.batch_size*args.grad_accum,"max_length":args.max_length,
         "padding":"dynamic per batch","truncation":"longest-first, right side",
