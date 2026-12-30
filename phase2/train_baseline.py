@@ -63,7 +63,7 @@ def predict(model, loader, device, amp):
 
 def norm(s):
     import re, unicodedata
-    return re.sub(r"\\s+", " ", unicodedata.normalize("NFKC", str(s)).lower()).strip()
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", str(s)).lower()).strip()
 
 def group_metrics(frame, y, p, train_questions, threshold):
     a_seen = frame.text_a.map(lambda x: bool(norm(x) and norm(x) in train_questions)).to_numpy()
@@ -155,7 +155,8 @@ def main():
             group_size=min(args.grad_accum,len(train_loader)-group_start)
             with torch.autocast(device_type="cuda",dtype=torch.float16,enabled=amp):
                 loss=model(**batch).loss/group_size
-            scaler.scale(loss).backward(); losses.append(float(loss.detach().cpu())*args.grad_accum)
+            losses.append(float(loss.detach().cpu()) * group_size)
+            scaler.scale(loss).backward()
             if step%args.grad_accum==0 or step==len(train_loader):
                 scaler.unscale_(optimizer); torch.nn.utils.clip_grad_norm_(model.parameters(),1.0)
                 scaler.step(optimizer); scaler.update(); optimizer.zero_grad(set_to_none=True); scheduler.step()
@@ -167,17 +168,15 @@ def main():
     for name,frame in evaluations.items():
         y,prob=predict(model,eval_loaders[name],device,amp)
         report["evaluations"][name]=metrics(y,prob,args.threshold)
+        pred_frame=frame.copy()
+        pred_frame["prob_paraphrase"]=prob
         if name=="qqp_validation":
             groups, seen_a, seen_b, group_ids=group_metrics(frame,y,prob,train_questions,args.threshold)
             report["evaluations"][name]["question_overlap_groups"]=groups
-            frame_out=frame.copy()
-            frame_out["question1_seen_in_train"]=seen_a
-            frame_out["question2_seen_in_train"]=seen_b
-            frame_out["seen_question_count"]=group_ids
-            frame_out["overlap_group"]=[{0:"neither_seen",1:"one_seen",2:"both_seen"}[int(i)] for i in group_ids]
-            frame_out["prob_paraphrase"]=prob
-            frame_out.to_csv(out/"predictions_qqp_validation.csv",index=False)
-        pred_frame=frame.copy(); pred_frame["prob_paraphrase"]=prob
+            pred_frame["question1_seen_in_train"]=seen_a
+            pred_frame["question2_seen_in_train"]=seen_b
+            pred_frame["seen_question_count"]=group_ids
+            pred_frame["overlap_group"]=[{0:"neither_seen",1:"one_seen",2:"both_seen"}[int(i)] for i in group_ids]
         pred_frame.to_csv(out/f"predictions_{name}.csv",index=False)
         print(name,report["evaluations"][name])
     model.save_pretrained(out/"model",safe_serialization=True); tokenizer.save_pretrained(out/"model")
