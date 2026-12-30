@@ -16,13 +16,15 @@ def norm(value):
     if pd.isna(value):
         return ""
     value = unicodedata.normalize("NFKC", str(value)).lower()
-    return re.sub(r"\\s+", " ", value).strip()
+    return re.sub(r"\s+", " ", value).strip()
 
 def read(name, a, b):
     path = DATA / name
     if not path.is_file():
         raise FileNotFoundError(f"Missing {path}; run python data/download.py")
-    return pq.read_table(path, columns=[a, b, "label"]).to_pandas()
+    available = pq.read_schema(path).names
+    columns = [a, b, "label"] + (["idx"] if "idx" in available else [])
+    return pq.read_table(path, columns=columns).to_pandas()
 
 def label_counts(df):
     return {str(k): int(v) for k, v in df["label"].value_counts(dropna=False).sort_index().items()}
@@ -38,17 +40,25 @@ def pair_overlap(left, right, a, b, unordered=False):
     return len(set(keys(left, a, b, unordered)) & set(keys(right, a, b, unordered)))
 
 def duplicates(df, a, b):
-    pair_keys = keys(df, a, b, unordered=True)
-    counts = Counter(pair_keys)
-    labels = {}
-    for key, label in zip(pair_keys, df["label"]):
-        if pd.notna(label):
-            labels.setdefault(key, set()).add(int(label))
+    ordered = keys(df, a, b, unordered=False)
+    unordered = keys(df, a, b, unordered=True)
+
+    def summarize(pair_keys):
+        counts = Counter(pair_keys)
+        labels = {}
+        for key, label in zip(pair_keys, df["label"]):
+            if pd.notna(label):
+                labels.setdefault(key, set()).add(int(label))
+        return {
+            "duplicate_rows_beyond_first": int(sum(n - 1 for n in counts.values() if n > 1)),
+            "duplicate_pair_groups": int(sum(n > 1 for n in counts.values())),
+            "conflicting_label_groups": int(sum(len(v) > 1 for v in labels.values())),
+            "conflicting_label_rows": int(sum(counts[k] for k, v in labels.items() if len(v) > 1)),
+        }
+
     return {
-        "duplicate_rows_beyond_first": int(sum(n - 1 for n in counts.values() if n > 1)),
-        "duplicate_pair_groups": int(sum(n > 1 for n in counts.values())),
-        "conflicting_label_groups": int(sum(len(v) > 1 for v in labels.values())),
-        "conflicting_label_rows": int(sum(counts[k] for k, v in labels.items() if len(v) > 1)),
+        "ordered_exact_pairs": summarize(ordered),
+        "unordered_pairs_including_reversed": summarize(unordered),
     }
 
 def main():
