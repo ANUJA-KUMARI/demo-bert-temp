@@ -29,9 +29,15 @@ def seed_all(seed):
 def load_pairs(path, a, b):
     if not path.is_file():
         raise FileNotFoundError(f"Missing {path}; run python data/download.py")
-    frame = pq.read_table(path, columns=[a, b, "label"]).to_pandas()
-    frame = frame.dropna(subset=[a, b, "label"])
-    return pd.DataFrame({"text_a": frame[a].astype(str), "text_b": frame[b].astype(str), "label": frame.label.astype(int)})
+    available = pq.read_schema(path).names
+    id_column = "idx" if "idx" in available else "id" if "id" in available else None
+    columns = [a, b, "label"] + ([id_column] if id_column else [])
+    frame = pq.read_table(path, columns=columns).to_pandas()
+    frame = frame.dropna(subset=[a, b, "label"]).copy()
+    result = pd.DataFrame({"text_a": frame[a].astype(str), "text_b": frame[b].astype(str), "label": frame.label.astype(int)})
+    if id_column:
+        result["source_id"] = frame[id_column].to_numpy()
+    return result
 
 def make_collator(tokenizer, max_len):
     def collate(rows):
@@ -143,8 +149,14 @@ def main():
         "evaluation_splits":list(evaluations),"untouched_holdouts":["PAWS-Wiki test","QQP hidden-label test"],
         "normalization_for_overlap_groups":"Unicode NFKC, lowercase, trim, collapse whitespace; punctuation retained",
     }
+    manifest_path = args.data_dir / "manifest.json"
+    if manifest_path.is_file():
+        config["data_manifest_sha256"] = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+    config["train_source_id_column"] = "source_id" if "source_id" in train.columns else None
     (out/"run_config.json").write_text(json.dumps(config,indent=2),encoding="utf-8")
     (out/"train_question_set.json").write_text(json.dumps(sorted(train_questions),ensure_ascii=False),encoding="utf-8")
+    if "source_id" in train.columns:
+        (out/"training_source_ids.json").write_text(json.dumps([int(x) for x in train.source_id]),encoding="utf-8")
 
     start=time.time(); history=[]; optimizer.zero_grad(set_to_none=True)
     for epoch in range(args.epochs):
