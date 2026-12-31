@@ -98,9 +98,11 @@ def main():
     p.add_argument("--learning-rate", type=float, default=2e-5)
     p.add_argument("--threshold", type=float, default=0.5)
     p.add_argument("--no-amp", action="store_true")
+    p.add_argument("--resume", action="store_true", help="resume from the latest completed epoch checkpoint in this run directory")
     args = p.parse_args()
     out = ROOT/"runs"/args.run
-    if out.exists(): p.error(f"{out} already exists; choose a new --run name.")
+    if out.exists() and not args.resume: p.error(f"{out} already exists; use --resume to continue this run or choose a new --run name.")
+    if args.resume and not out.is_dir(): p.error(f"Cannot resume: run directory does not exist: {out}")
     if not 0 < args.threshold < 1: p.error("--threshold must be between 0 and 1.")
     if args.limit < 0 or args.batch_size < 1 or args.grad_accum < 1 or args.epochs < 1:
         p.error("--limit must be >= 0; batch-size, grad-accum, and epochs must be positive.")
@@ -125,9 +127,28 @@ def main():
         "paws_wiki_dev": load_pairs(args.data_dir/"paws_validation.parquet","sentence1","sentence2"),
     }
 
-    out.mkdir(parents=True)
-    tokenizer = BertTokenizerFast.from_pretrained(args.model_dir)
-    model = BertForSequenceClassification.from_pretrained(args.model_dir, num_labels=2)
+    out.mkdir(parents=True, exist_ok=True)
+    completed_epoch = 0
+    resume_checkpoint = None
+    if args.resume:
+        candidates = []
+        for candidate in out.glob("checkpoint-epoch-*"):
+            try:
+                candidates.append((int(candidate.name.rsplit("-", 1)[1]), candidate))
+            except ValueError:
+                continue
+        if not candidates:
+            p.error(f"No completed epoch checkpoint found in {out}")
+        completed_epoch, resume_checkpoint = max(candidates, key=lambda item: item[0])
+        if not (resume_checkpoint / "training_state.pt").is_file():
+            p.error(f"Checkpoint state is missing: {resume_checkpoint / 'training_state.pt'}")
+        if completed_epoch >= args.epochs:
+            print(f"All requested epochs are already complete ({completed_epoch}/{args.epochs}); will run final evaluation.")
+
+    tokenizer_source = resume_checkpoint / "model" if resume_checkpoint else args.model_dir
+    tokenizer = BertTokenizerFast.from_pretrained(tokenizer_source)
+    model_source = resume_checkpoint / "model" if resume_checkpoint else args.model_dir
+    model = BertForSequenceClassification.from_pretrained(model_source, num_labels=2)
     model.gradient_checkpointing_enable(); model.config.use_cache=False; model.to(device)
     collate = make_collator(tokenizer,args.max_length)
     train_loader = DataLoader(PairDataset(train),batch_size=args.batch_size,shuffle=True,collate_fn=collate,
@@ -157,13 +178,28 @@ def main():
     if manifest_path.is_file():
         config["data_manifest_sha256"] = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
     config["train_source_id_column"] = "source_id" if "source_id" in train.columns else None
-    (out/"run_config.json").write_text(json.dumps(config,indent=2),encoding="utf-8")
-    (out/"train_question_set.json").write_text(json.dumps(sorted(train_questions),ensure_ascii=False),encoding="utf-8")
-    if "source_id" in train.columns:
-        (out/"training_source_ids.json").write_text(json.dumps([int(x) for x in train.source_id]),encoding="utf-8")
+    if not args.resume:
+        (out/"run_config.json").write_text(json.dumps(config,indent=2),encoding="utf-8")
+        (out/"train_question_set.json").write_text(json.dumps(sorted(train_questions),ensure_ascii=False),encoding="utf-8")
+        if "source_id" in train.columns:
+            (out/"training_source_ids.json").write_text(json.dumps([int(x) for x in train.source_id]),encoding="utf-8")
 
     start=time.time(); history=[]; optimizer.zero_grad(set_to_none=True)
-    for epoch in range(args.epochs):
+    if args.resume:
+        state = torch.load(resume_checkpoint / "training_state.pt", map_location="cpu", weights_only=False)
+        optimizer.load_state_dict(state["optimizer_state_dict"])
+        scheduler.load_state_dict(state["scheduler_state_dict"])
+        if "scaler_state_dict" in state:
+            scaler.load_state_dict(state["scaler_state_dict"])
+        history = state.get("training_history", [])
+        rng = state.get("rng_state", {})
+        if "python" in rng: random.setstate(rng["python"])
+        if "numpy" in rng: np.random.set_state(rng["numpy"])
+        if "torch" in rng: torch.set_rng_state(rng["torch"])
+        if torch.cuda.is_available() and rng.get("cuda") is not None:
+            torch.cuda.set_rng_state_all(rng["cuda"])
+        print(f"Resuming from completed epoch {completed_epoch}: {resume_checkpoint}", flush=True)
+    for epoch in range(completed_epoch, args.epochs):
         model.train(); losses=[]; optimizer.zero_grad(set_to_none=True)
         for step,batch in enumerate(train_loader,start=1):
             batch={k:v.to(device,non_blocking=True) for k,v in batch.items()}
@@ -192,6 +228,12 @@ def main():
             "scaler_state_dict": scaler.state_dict(),
             "training_history": history,
             "seed": args.seed,
+            "rng_state": {
+                "python": random.getstate(),
+                "numpy": np.random.get_state(),
+                "torch": torch.get_rng_state(),
+                "cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
+            },
         }, checkpoint_dir / "training_state.pt")
         (checkpoint_dir / "checkpoint_info.json").write_text(
             json.dumps({
@@ -200,7 +242,7 @@ def main():
                 "checkpoint_contains": [
                     "model weights and config", "tokenizer files",
                     "optimizer state", "scheduler state", "AMP scaler state",
-                    "training history"
+                    "training history", "Python/NumPy/PyTorch RNG states"
                 ]
             }, indent=2),
             encoding="utf-8"
