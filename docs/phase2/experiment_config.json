@@ -1,0 +1,44 @@
+{
+  "project": "NLP explanation stability across paraphrases",
+  "phase": 2,
+  "status": "baseline_and_data_diagnostics_completed_explanation_experiments_pending",
+  "baseline_run": "runs/bert_qqp_laptop20k_v1",
+  "baseline_checkpoint_candidate": "runs/bert_qqp_laptop20k_v1/checkpoint-epoch-2",
+  "model": "google-bert/bert-base-uncased",
+  "training": {
+    "dataset": "QQP train",
+    "sample_rows": 20000,
+    "sampling_seed": 42,
+    "epochs": 2,
+    "learning_rate": 0.00002,
+    "batch_size": 1,
+    "gradient_accumulation": 16,
+    "effective_batch_size": 16,
+    "max_length": 128,
+    "decision_threshold": 0.5
+  },
+  "evaluation": {
+    "qqp_validation_rows": 40430,
+    "qqp_validation_accuracy": 0.8517684887459807,
+    "qqp_validation_paraphrase_f1": 0.8069327663412906,
+    "paws_wiki_validation_rows": 8000,
+    "paws_wiki_validation_accuracy": 0.46625,
+    "paws_wiki_validation_paraphrase_f1": 0.6045563993332099
+  },
+  "explanation_methods_pending": ["LIME", "SHAP"],
+  "perturbation_conditions": ["vocabulary", "structural", "combined"],
+  "stability_metric": "cosine_similarity_of_aligned_word_level_attributions",
+  "prediction_consistency_reported_separately": true,
+  "untouched_test_splits": ["QQP test", "PAWS-Wiki test"],
+  "mixed_training_run": {
+    "status": "interrupted_during_epoch_1",
+    "valid_completed_checkpoint": false,
+    "performance_results_available": false
+  },
+  "notes": [
+    "Verify the exact model/tokenizer subdirectory and checkpoint hashes before freezing.",
+    "Do not use the interrupted mixed-training run as a model result.",
+    "Do not claim Phase 2 is complete until LIME/SHAP experiments and final analysis are complete.",
+    "Lexical-overlap diagnostics support a dataset-shift hypothesis but do not prove the model's internal mechanism."
+  ]
+}
