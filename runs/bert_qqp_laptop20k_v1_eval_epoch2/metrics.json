@@ -1,0 +1,46 @@
+{
+  "checkpoint": "E:\\D DRIVE\\SOUTH AFRICA\\Explainable AI\\demo bert temp\\demo-bert-temp-git\\runs\\bert_qqp_laptop20k_v1\\checkpoint-epoch-2\\model",
+  "epoch": 2,
+  "threshold": 0.5,
+  "max_length": 128,
+  "inference_batch_size": 4,
+  "mixed_precision_fp16": true,
+  "evaluations": {
+    "qqp_validation": {
+      "n": 40430,
+      "accuracy": 0.8517684887459807,
+      "f1_paraphrase": 0.8069327663412906,
+      "threshold": 0.5,
+      "question_overlap_groups": {
+        "neither_seen": {
+          "questions_seen": 0,
+          "n": 33756,
+          "accuracy": 0.848708377769878,
+          "f1_paraphrase": 0.7681481817769101,
+          "threshold": 0.5
+        },
+        "one_seen": {
+          "questions_seen": 1,
+          "n": 5258,
+          "accuracy": 0.8467097755800684,
+          "f1_paraphrase": 0.8739443228026275,
+          "threshold": 0.5
+        },
+        "both_seen": {
+          "questions_seen": 2,
+          "n": 1416,
+          "accuracy": 0.943502824858757,
+          "f1_paraphrase": 0.9694656488549618,
+          "threshold": 0.5
+        }
+      }
+    },
+    "paws_wiki_dev": {
+      "n": 8000,
+      "accuracy": 0.46625,
+      "f1_paraphrase": 0.6045563993332099,
+      "threshold": 0.5
+    }
+  },
+  "evaluation_seconds": 543.45
+}

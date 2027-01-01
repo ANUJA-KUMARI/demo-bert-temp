@@ -1,5 +1,8 @@
 # Does rewording change BERT's decision or the evidence highlighted for it?
 
+> **Current work:** Phase 2 dataset and baseline preparation is documented in [PHASE2.md](PHASE2.md). Use the branch `phase2-completion` for this implementation; generated data, checkpoints and run outputs remain local.
+
+
 **WCCI-26-DL(NL)-01 • Research implementation and pilot**  
 This package follows the two-branch sketch. The teacher is a BERT classifier. One branch calls it directly with Integrated Gradients (IG) and exact phrase-level Shapley attribution. The other trains LightGBM to imitate its scores, then explains that student with native TreeSHAP. No LIME is needed.
 

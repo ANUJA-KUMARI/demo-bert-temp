@@ -1,0 +1,13 @@
+{
+  "completed_epoch": 2,
+  "mean_training_loss": 0.25242809911966324,
+  "checkpoint_contains": [
+    "model weights and config",
+    "tokenizer files",
+    "optimizer state",
+    "scheduler state",
+    "AMP scaler state",
+    "training history",
+    "Python/NumPy/PyTorch RNG states"
+  ]
+}

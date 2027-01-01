@@ -1,0 +1,7 @@
+# Phase 2 runtime dependencies.
+# Install the matching CUDA-enabled PyTorch build separately; do not replace it
+# with the CPU-only pin in the general reproducibility requirements file.
+transformers==4.51.3
+numpy>=2.0,<3
+pandas>=2.2,<3
+pyarrow>=18,<26
