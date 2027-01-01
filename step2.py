@@ -26,7 +26,8 @@ def digest(value):
 
 def write_json(path, data):
     path.write_text(
-        json.dumps(data, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
+        json.dumps(data, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
+        encoding="utf-8",
     )
 
 
